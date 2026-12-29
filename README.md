@@ -16,10 +16,14 @@ Every sample job is labelled **DEMO**. The sponsored placement is also fictional
 ## Not connected yet
 There is no backend or live job feed. Official notifications, distance matching, request submission, accounts, persistent saved jobs, notification delivery, and translations are not implemented. The language selector does not translate page content.
 
+## Versioned backend foundation (not connected)
+
+The separate `supabase/` migrations and `api/openapi.yaml` describe a proposed backend foundation. They are not applied to a live project and the frontend does not call them. See [`docs/backend-foundation.md`](docs/backend-foundation.md) for what is present, security boundaries, validation steps, and remaining work. The OpenAPI file is a contract proposal, not a running API.
+
 ## Run locally
 ```sh
 npm install
 npm run dev
 ```
 
-Create a production build with `npm run build`.
+Create a production build with `npm run build`. Run foundation static checks with `npm run test:foundation`. Database behavior tests require a local Supabase stack and use synthetic, transaction-rolled-back fixtures only.

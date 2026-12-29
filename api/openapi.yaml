@@ -1,0 +1,799 @@
+openapi: 3.1.0
+info:
+  title: DORIKITHECHASTAV Jobs API
+  version: 1.0.0
+  description: >-
+    Proposed secure API contract for a future Supabase Edge Function layer.
+    No API server is deployed and these routes are not implemented. Database
+    migrations and public PostgREST views are defined separately.
+servers:
+  - url: https://YOUR_PROJECT_REF.supabase.co/functions/v1/jobs-api
+    description: Placeholder only; no project is configured.
+security: []
+tags:
+  - name: Discovery
+  - name: Account
+  - name: Employer
+  - name: Administration
+x-implementation-status: contract-only
+paths:
+  /jobs:
+    get:
+      tags: [Discovery]
+      operationId: listJobs
+      description: >-
+        Return only reviewed public/historical records. Qualification filters
+        are browse filters, not eligibility decisions; never infer that a
+        higher qualification makes an applicant ineligible.
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 160 }
+        - in: query
+          name: locale
+          schema: { type: string, maxLength: 16, default: en }
+          description: Uses a human-reviewed translation when available; otherwise returns source-language text.
+        - in: query
+          name: category
+          schema: { type: string, maxLength: 80 }
+        - in: query
+          name: locationId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: qualificationLevelId
+          schema: { type: string, format: uuid }
+          description: Display/filter hint only; not candidate qualification validation.
+        - in: query
+          name: scope
+          schema: { type: string, enum: [nearby, worldwide], default: nearby }
+        - in: query
+          name: sponsored
+          schema: { type: boolean, default: false }
+          description: Only active, reviewed sponsorships; results must be labelled Sponsored.
+        - in: query
+          name: cursor
+          schema: { type: string, maxLength: 256 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Paginated reviewed listings; an empty page is valid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /jobs/{jobId}:
+    get:
+      tags: [Discovery]
+      operationId: getJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Reviewed listing with provenance summary and status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /jobs/nearby:
+    post:
+      tags: [Discovery]
+      operationId: findNearbyJobs
+      description: >-
+        Optional one-request GPS search. Coordinates must remain transient:
+        do not persist, log, place in URLs, analytics, traces, or error reports.
+        The service must redact request bodies from infrastructure logs.
+      x-location-data: transient-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [latitude, longitude, radiusKm]
+              properties:
+                latitude: { type: number, minimum: -90, maximum: 90 }
+                longitude: { type: number, minimum: -180, maximum: 180 }
+                radiusKm: { type: number, exclusiveMinimum: 0, maximum: 500 }
+      responses:
+        "200":
+          description: Nearby reviewed jobs; coordinates are not echoed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /categories:
+    get:
+      tags: [Discovery]
+      operationId: listCategories
+      responses:
+        "200":
+          description: Active category taxonomy.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Category" }
+  /locations:
+    get:
+      tags: [Discovery]
+      operationId: listLocations
+      parameters:
+        - in: query
+          name: parentId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: countryCode
+          schema: { type: string, pattern: "^[A-Z]{2}$" }
+      responses:
+        "200":
+          description: Active hierarchy nodes only; no user coordinates.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+  /qualifications:
+    get:
+      tags: [Discovery]
+      operationId: listQualifications
+      parameters:
+        - in: query
+          name: frameworkCode
+          schema: { type: string, maxLength: 80 }
+      responses:
+        "200":
+          description: Labels and reviewed equivalencies; no unreviewed equivalency is implied.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/QualificationLabel" }
+  /official-sources:
+    get:
+      tags: [Discovery]
+      operationId: listOfficialSources
+      responses:
+        "200":
+          description: Currently approved source registry entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OfficialSource" }
+  /official-notifications:
+    get:
+      tags: [Discovery]
+      operationId: listOfficialNotifications
+      parameters:
+        - in: query
+          name: locale
+          schema: { type: string, maxLength: 16, default: en }
+      responses:
+        "200":
+          description: Current notices with approved-source provenance.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OfficialNotification" }
+  /me/saved-jobs:
+    get:
+      tags: [Account]
+      operationId: listSavedJobs
+      security: [{ supabaseJwt: [] }]
+      responses:
+        "200":
+          description: The authenticated user's saved job IDs and timestamps.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SavedJob" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Account]
+      operationId: saveJob
+      security: [{ supabaseJwt: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [jobId]
+              properties:
+                jobId: { type: string, format: uuid }
+      responses:
+        "201": { description: Saved for the authenticated user. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /me/saved-jobs/{jobId}:
+    delete:
+      tags: [Account]
+      operationId: removeSavedJob
+      security: [{ supabaseJwt: [] }]
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "204": { description: Removed, or already absent. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/job-requests:
+    post:
+      tags: [Account]
+      operationId: submitJobRequest
+      security: [{ supabaseJwt: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestText]
+              properties:
+                requestText: { type: string, minLength: 1, maxLength: 2000 }
+                categorySlug: { type: string, maxLength: 80 }
+                locationId: { type: string, format: uuid }
+      responses:
+        "201": { description: Request stored for the authenticated user. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /me/notifications:
+    get:
+      tags: [Account]
+      operationId: listMyNotifications
+      security: [{ supabaseJwt: [] }]
+      responses:
+        "200":
+          description: Notifications visible only to the authenticated recipient.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UserNotification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/notifications/{notificationId}/read:
+    put:
+      tags: [Account]
+      operationId: markNotificationRead
+      security: [{ supabaseJwt: [] }]
+      parameters:
+        - in: path
+          name: notificationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Caller-owned notification marked read. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /me/notification-preferences:
+    get:
+      tags: [Account]
+      operationId: getNotificationPreferences
+      security: [{ supabaseJwt: [] }]
+      responses:
+        "200":
+          description: Caller-owned notification and locale preferences.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreferences" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [Account]
+      operationId: setNotificationPreferences
+      security: [{ supabaseJwt: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationPreferences" }
+      responses:
+        "200": { description: Caller-owned preferences saved. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /organizations:
+    post:
+      tags: [Employer]
+      operationId: createOrganization
+      security: [{ supabaseJwt: [] }]
+      description: Creates an unverified organization; it must not be presented as verified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName]
+              properties:
+                displayName: { type: string, minLength: 1, maxLength: 200 }
+                publicWebsite: { type: string, format: uri, pattern: "^https://" }
+                countryCode: { type: string, pattern: "^[A-Z]{2}$" }
+      responses:
+        "201": { description: Created with the caller as initial owner. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /organizations/{organizationId}/verification:
+    post:
+      tags: [Employer]
+      operationId: submitEmployerVerification
+      security: [{ supabaseJwt: [] }]
+      description: >-
+        Submits pending verification metadata. Evidence is uploaded separately
+        to the private bucket with an owner-scoped object key. Do not send
+        identity documents in request logs or public API responses.
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                evidenceObjectKey: { type: string, maxLength: 120 }
+      responses:
+        "202": { description: Pending review; no verification claim is made. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/jobs/{jobId}/verification:
+    post:
+      tags: [Administration]
+      operationId: reviewJob
+      security: [{ supabaseJwt: [] }]
+      description: Requires an assigned moderator/admin role and Supabase AAL2 MFA.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceId, decision]
+              properties:
+                sourceId: { type: string, format: uuid }
+                decision: { type: string, enum: [verified, rejected, revoked] }
+                reason: { type: string, maxLength: 2000 }
+                validUntil: { type: string, format: date-time }
+      responses:
+        "200": { description: Recorded review event. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/application-links/{linkId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewApplicationLink
+      security: [{ supabaseJwt: [] }]
+      description: Requires assigned moderator/admin role and AAL2; URL hosts are checked against the approved registry.
+      parameters:
+        - in: path
+          name: linkId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [valid, rejected, revoked] }
+      responses:
+        "200": { description: Review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/users/{userId}/roles:
+    put:
+      tags: [Administration]
+      operationId: setAdministrativeRole
+      security: [{ supabaseJwt: [] }]
+      description: Admin-only AAL2 operation. No self-service elevation.
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role, enabled]
+              properties:
+                role: { type: string, enum: [moderator, admin] }
+                enabled: { type: boolean }
+      responses:
+        "204": { description: Role change recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/source-registry/{sourceId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewOfficialSource
+      security: [{ supabaseJwt: [] }]
+      description: Requires assigned admin role and AAL2; approval is a human provenance decision.
+      parameters:
+        - in: path
+          name: sourceId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected, revoked] }
+                validUntil: { type: [string, "null"], format: date-time }
+      responses:
+        "204": { description: Source review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/employer-verification-submissions/{submissionId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewEmployer
+      security: [{ supabaseJwt: [] }]
+      description: Requires assigned admin role and AAL2. Evidence remains in private storage.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [verified, rejected, revoked] }
+                reason: { type: string, maxLength: 2000 }
+                validUntil: { type: [string, "null"], format: date-time }
+      responses:
+        "204": { description: Employer review event recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/employer-verification-submissions/{submissionId}/evidence:
+    get:
+      tags: [Administration]
+      operationId: getEmployerEvidencePreview
+      security: [{ supabaseJwt: [] }]
+      description: Requires admin role and AAL2. A future Edge Function returns a short-lived URL; every access is audited.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Temporary access to the private evidence object.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [downloadUrl, expiresAt]
+                properties:
+                  downloadUrl: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/official-notifications/{notificationId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewOfficialNotification
+      security: [{ supabaseJwt: [] }]
+      description: Requires moderator/admin role and AAL2; an approved reference must match an approved official-source host.
+      parameters:
+        - in: path
+          name: notificationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                publishedAt: { type: string, format: date-time }
+                expiresAt: { type: [string, "null"], format: date-time }
+      responses:
+        "204": { description: Review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/qualification-equivalencies/{equivalencyId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewQualificationEquivalency
+      security: [{ supabaseJwt: [] }]
+      description: Requires admin role and AAL2; approval requires an official reference and human review.
+      parameters:
+        - in: path
+          name: equivalencyId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "204": { description: Review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/job-requirements/{requirementId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewJobRequirement
+      security: [{ supabaseJwt: [] }]
+      description: Requires moderator/admin role and AAL2; only source-backed official text may be approved.
+      parameters:
+        - in: path
+          name: requirementId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "204": { description: Review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/job-change-requests/{requestId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewJobChangeRequest
+      security: [{ supabaseJwt: [] }]
+      description: Requires moderator/admin role and AAL2; approved cancellation or withdrawal changes the historical job state.
+      parameters:
+        - in: path
+          name: requestId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "204": { description: Review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/job-date-extensions/{extensionId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewJobDateExtension
+      security: [{ supabaseJwt: [] }]
+      description: Requires moderator/admin role and AAL2. Approval requires an official source and a later closing date.
+      parameters:
+        - in: path
+          name: extensionId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "204": { description: Review recorded; approved extensions update the current close date. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/sponsorships/{sponsorshipId}/review:
+    post:
+      tags: [Administration]
+      operationId: reviewSponsorship
+      security: [{ supabaseJwt: [] }]
+      description: Requires admin role and AAL2; approval requires current employer verification and an active/upcoming reviewed job.
+      parameters:
+        - in: path
+          name: sponsorshipId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected, paused, ended] }
+      responses:
+        "204": { description: Sponsorship review recorded. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  securitySchemes:
+    supabaseJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token. Administrative calls additionally require aal2.
+  parameters:
+    JobId:
+      in: path
+      name: jobId
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Invalid or out-of-range input.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unauthorized:
+      description: Missing or invalid authentication.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: The caller lacks the required owner, organization, role, or MFA context.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: No public or caller-authorized record exists.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    RateLimited:
+      description: Request limit exceeded.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+  schemas:
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code: { type: string, maxLength: 80 }
+        message: { type: string, maxLength: 300 }
+        requestId: { type: string, maxLength: 100 }
+    JobPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Job" }
+        nextCursor: { type: [string, "null"], maxLength: 256 }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, statusColor, demo, sponsored, source]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 240 }
+        summary: { type: [string, "null"], maxLength: 800 }
+        description: { type: string, maxLength: 50000 }
+        locationName: { type: [string, "null"], maxLength: 160 }
+        status:
+          type: string
+          enum: [Apply Open, Upcoming, Expired, Cancelled, Withdrawn, Dates Uncertain, Not Open]
+        statusColor: { type: string, enum: [gold, green, red, silver] }
+        updatedBadgeColor: { type: [string, "null"], enum: [green, null] }
+        applicationUrl: { type: [string, "null"], format: uri }
+        sponsored: { type: boolean }
+        demo:
+          type: boolean
+          description: Must be false for database-backed records; synthetic frontend fixtures are always visibly marked DEMO.
+        source:
+          type: object
+          required: [sourceRegistryId, publisherName, canonicalHost, checkedAt]
+          properties:
+            sourceRegistryId: { type: string, format: uuid }
+            publisherName: { type: string, maxLength: 200 }
+            canonicalHost: { type: string, maxLength: 253 }
+            checkedAt: { type: [string, "null"], format: date-time }
+    Category:
+      type: object
+      required: [slug, label]
+      properties:
+        slug: { type: string, maxLength: 80 }
+        label: { type: string, maxLength: 120 }
+    Location:
+      type: object
+      required: [id, parentId, kind, countryCode, name]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: [string, "null"], format: uuid }
+        kind: { type: string, enum: [country, admin1, admin2, locality, postal_area, other] }
+        countryCode: { type: string, pattern: "^[A-Z]{2}$" }
+        name: { type: string, maxLength: 160 }
+    QualificationLabel:
+      type: object
+      required: [frameworkCode, levelCode, label, referenceOnly]
+      properties:
+        frameworkCode: { type: string, maxLength: 80 }
+        levelCode: { type: string, maxLength: 80 }
+        label: { type: string, maxLength: 160 }
+        referenceOnly: { type: boolean }
+        reviewedEquivalents:
+          type: array
+          items: { type: string, format: uuid }
+    OfficialSource:
+      type: object
+      required: [id, sourceKind, publisherName, canonicalHost, homepage]
+      properties:
+        id: { type: string, format: uuid }
+        sourceKind: { type: string, enum: [government_authority, official_employer, official_partner] }
+        publisherName: { type: string, maxLength: 200 }
+        canonicalHost: { type: string, maxLength: 253 }
+        homepage: { type: string, format: uri }
+    OfficialNotification:
+      type: object
+      required: [id, title, body, sourceReference, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 240 }
+        body: { type: string, maxLength: 10000 }
+        sourceReference: { type: string, format: uri }
+        publishedAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+    SavedJob:
+      type: object
+      required: [jobId, savedAt]
+      properties:
+        jobId: { type: string, format: uuid }
+        savedAt: { type: string, format: date-time }
+    UserNotification:
+      type: object
+      required: [id, title, body, createdAt, readAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 240 }
+        body: { type: string, maxLength: 5000 }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, "null"], format: date-time }
+        jobId: { type: [string, "null"], format: uuid }
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required: [inAppEnabled, emailEnabled, pushEnabled, locale]
+      properties:
+        inAppEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+        pushEnabled: { type: boolean }
+        locale: { type: string, maxLength: 16 }
