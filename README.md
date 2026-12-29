@@ -2,22 +2,24 @@
 
 **Powered by @dorikithechastav**
 
-A global job discovery platform designed to help people find verified employment opportunities.
+A responsive job-discovery interface prototype. This web app uses fictional sample listings only; it is not a source of real or verified vacancies.
 
-## Our Vision
-Connect job seekers worldwide with genuine employment opportunities through trusted information and official application links.
+## Available in this demo
+- Responsive discovery UI with nearby and worldwide display modes.
+- In-browser keyword, manual-location, education, and category filtering.
+- Save and view sample jobs for the current page visit.
+- Optional browser geolocation permission prompt. Coordinates are not used for distance ranking, stored, or sent anywhere.
+- Notifications, requests, language, and settings areas that explain their current limitations.
 
-## Core Features
-- Government and private jobs
-- Local, national and international opportunities
-- Education-based eligibility filters
-- Official vacancy notifications and application links
-- Saved jobs and notifications
-- Multiple languages
-- Verified job information
+Every sample job is labelled **DEMO**. The sponsored placement is also fictional and explicitly marked as a demo. No official notices, employers, vacancies, application links, or verification claims are provided.
 
-## Important
-This project is under development. Demo listings are not real vacancies. Always verify opportunities through the official employer website.
+## Not connected yet
+There is no backend or live job feed. Official notifications, distance matching, request submission, accounts, persistent saved jobs, notification delivery, and translations are not implemented. The language selector does not translate page content.
 
-## Platforms
-Android | iOS | Web
+## Run locally
+```sh
+npm install
+npm run dev
+```
+
+Create a production build with `npm run build`.
